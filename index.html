@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Generador de Manual</title>
+  <style>
+    /* Diseño sencillo y todo inline para no requerir CSS externo */
+    :root{ --bg:#0f1724; --card:#0b1220; --accent:#1e90ff; --muted:#9aa4b2; --glass: rgba(255,255,255,0.04); }
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:linear-gradient(180deg,#071025 0%, #0b1220 100%);color:#e6eef6}
+    .app{display:grid;grid-template-columns:1fr 420px;gap:18px;padding:18px;height:100vh;box-sizing:border-box}
+    .panel{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(3,8,15,0.6);overflow:auto}
+    .left{display:flex;flex-direction:column;gap:12px}
+    .pdf-area{display:flex;gap:12px}
+    /* Reducimos la altura máxima del visor PDF para dar más espacio al panel de medidas */
+    #pdfCanvas{border-radius:8px;background:var(--glass);width:100%;max-height:56vh;object-fit:contain}
+    
+    /* Media queries: reducir aún más el canvas en pantallas pequeñas */
+    @media (max-width: 900px) {
+      #pdfCanvas { max-height: 48vh; }
+    }
+
+    @media (max-width: 700px) {
+      #pdfCanvas { max-height: 42vh; }
+    }
+
+    @media (max-width: 480px) {
+      #pdfCanvas { max-height: 36vh; }
+    }
+
+    .controls{display:flex;flex-direction:column;gap:8px}
+    label{font-size:13px;color:var(--muted)}
+    input[type="number"], input[type="text"]{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+    .right-actions{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+    button{padding:10px 12px;border-radius:10px;border:0;background:linear-gradient(90deg,var(--accent),#6fb1ff);color:#012039;font-weight:600;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+    .vertical-buttons{display:flex;flex-direction:column;gap:12px;position:relative;top:auto;justify-content:flex-start;max-height:calc(100vh - 140px);overflow:auto;padding-right:6px}
+
+    .extracted{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:8px}
+    .thumb{background:#06111a;padding:6px;border-radius:8px;display:flex;align-items:center;justify-content:center;min-height:90px}
+    table{width:100%;border-collapse:collapse;margin-top:8px}
+    th,td{padding:6px;border-bottom:1px solid rgba(255,255,255,0.03);font-size:13px}
+    th{color:var(--muted);text-align:left}
+    .small{font-size:12px;color:var(--muted)}
+    .footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+    @media(max-width:900px){.app{grid-template-columns:1fr;}}
+    .card input {
+    width: 90%;
+}
+button {
+    width: 90%;
+    margin: 0 auto;
+    display: block;
+}
+.header-status {
+    margin-top: 16px;
+}
+
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- IZQUIERDA: PDF + preview + extracciones -->
+    <section class="panel left">
+      <h2>Sube tu PDF</h2>
+      <div class="controls">
+        <input id="filePdf" type="file" accept="application/pdf" />
+        <div class="pdf-area">
+          <canvas id="pdfCanvas"></canvas>
+        </div>
+        <div class="small">Páginas detectadas: <span id="pageCount">0</span> — Página actual: <span id="pageNumber">0</span></div>
+        <div style="display:flex;gap:8px">
+          <button id="prevPage" class="ghost">◀ Página</button>
+          <button id="nextPage" class="ghost">Página ▶</button>
+          <button id="extractImgs" class="ghost">Extraer imágenes</button>
+        </div>
+      </div>
+
+      <h3 style="margin-top:10px">Imágenes extraídas (puedes seleccionar las que interesan)</h3>
+      <div id="extractedList" class="extracted"></div>
+
+      <h3 style="margin-top:10px">Previsualización de piezas sugeridas</h3>
+      <div id="piecesPreview" class="small">Aún no se ha generado nada.</div>
+
+    </section>
+
+    <!-- DERECHA: medidas y acciones verticales -->
+<div class="panel p-4">
+
+    <!-- Tarjeta: Medidas -->
+    <div class="card">
+        <h2 class="section-title">Medidas del proyecto</h2>
+
+        <div class="form-group">
+            <label>Nombre del proyecto</label>
+            <input type="text" id="projectName" placeholder="Ej. Cocina Ana">
+        </div>
+
+        <div class="form-row">
+            <div>
+                <label>Frente (mm)</label>
+                <input type="number" id="frente">
+            </div>
+            <div>
+                <label>Fondo (mm)</label>
+                <input type="number" id="fondo">
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div>
+                <label>Altura (mm)</label>
+                <input type="number" id="altura">
+            </div>
+            <div>
+                <label>Espesor (mm)</label>
+                <input type="number" id="espesor">
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>Material preferente</label>
+            <input type="text" id="material" placeholder="Ej. Melamina 16 mm">
+        </div>
+    </div>
+
+    <!-- Tarjeta: Acciones -->
+     <h2 class="section-title">Acciones</h2>
+        <div class="right-actions">
+          <button id="previewBtn">Previsualizar piezas</button>
+          <button id="generateBtn">Generar PDF final</button>
+          <button id="downloadCuts" class="ghost">Descargar lista de cortes (CSV)</button>
+          <button id="aiBtn" class="ghost">Enviar a asistente IA</button>
+        </div>
+
+        <div class="header-status" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div class="small">Estado: <span id="status">Esperando archivo</span></div>
+          <div class="small">v0.1</div>
+        </div>
+      </div>
+
+      <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)" />
+
+      <!-- El payload se mantiene en el DOM pero oculto (para que el JS siga funcionando). -->
+      <div style="display:none">
+        <pre id="payload" style="white-space:pre-wrap;max-height:36vh;overflow:auto;background:rgba(255,255,255,0.02);padding:8px;border-radius:8px;font-size:12px"></pre>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Dependencias via CDN: pdf.js y jsPDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script>
+    // Configuración pdf.js
+    const pdfjsLib = window['pdfjs-dist/build/pdf'];
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+    // Elementos
+    const filePdf = document.getElementById('filePdf');
+    const canvas = document.getElementById('pdfCanvas');
+    const ctx = canvas.getContext('2d');
+    const pageCountEl = document.getElementById('pageCount');
+    const pageNumberEl = document.getElementById('pageNumber');
+    const prevPageBtn = document.getElementById('prevPage');
+    const nextPageBtn = document.getElementById('nextPage');
+    const extractImgsBtn = document.getElementById('extractImgs');
+    const extractedList = document.getElementById('extractedList');
+    const piecesPreview = document.getElementById('piecesPreview');
+    const statusEl = document.getElementById('status');
+    const payloadEl = document.getElementById('payload');
+
+    let pdfDoc = null;
+    let currentPage = 1;
+    let totalPages = 0;
+    let extractedImages = []; // {page, dataUrl}
+
+    filePdf.addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if(!f) return;
+      statusEl.textContent = 'Cargando PDF...';
+      const arrayBuffer = await f.arrayBuffer();
+      pdfDoc = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+      totalPages = pdfDoc.numPages;
+      pageCountEl.textContent = totalPages;
+      currentPage = 1;
+      renderPage(currentPage);
+      statusEl.textContent = 'PDF cargado';
+      extractedImages = [];
+      extractedList.innerHTML = '';
+    });
+
+    async function renderPage(num){
+      const page = await pdfDoc.getPage(num);
+      const viewport = page.getViewport({scale:1.5});
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      const renderCtx = {canvasContext: ctx, viewport};
+      await page.render(renderCtx).promise;
+      pageNumberEl.textContent = num;
+    }
+
+    prevPageBtn.addEventListener('click', ()=>{
+      if(!pdfDoc) return;
+      if(currentPage<=1) return;
+      currentPage--; renderPage(currentPage);
+    });
+    nextPageBtn.addEventListener('click', ()=>{
+      if(!pdfDoc) return;
+      if(currentPage>=totalPages) return;
+      currentPage++; renderPage(currentPage);
+    });
+
+    // Extraer imágenes simples: recorremos cada página, renderizamos en canvas y tomamos imagen completa.
+    // (No extrae imágenes embebidas por separado, pero da una representación visual por página.)
+    extractImgsBtn.addEventListener('click', async ()=>{
+      if(!pdfDoc) return alert('Sube un PDF primero');
+      statusEl.textContent = 'Extrayendo imágenes...';
+      extractedImages = [];
+      extractedList.innerHTML = '';
+      for(let p=1;p<=totalPages;p++){
+        const page = await pdfDoc.getPage(p);
+        const viewport = page.getViewport({scale:1.5});
+        const tmpCanvas = document.createElement('canvas');
+        tmpCanvas.width = viewport.width; tmpCanvas.height = viewport.height;
+        const tmpCtx = tmpCanvas.getContext('2d');
+        await page.render({canvasContext:tmpCtx, viewport}).promise;
+        const dataUrl = tmpCanvas.toDataURL('image/jpeg',0.85);
+        extractedImages.push({page:p, dataUrl});
+        const div = document.createElement('div'); div.className='thumb';
+        const img = document.createElement('img'); img.src = dataUrl; img.style.maxWidth='100%'; img.style.maxHeight='100%';
+        const chk = document.createElement('input'); chk.type='checkbox'; chk.checked=true; chk.style.position='absolute'; chk.title='Incluir esta imagen en el payload';
+        div.appendChild(img);
+        div.appendChild(chk);
+        extractedList.appendChild(div);
+      }
+      statusEl.textContent = 'Imágenes extraídas';
+    });
+
+    // Generar previsualización de piezas (sencillo): dividimos el frente por módulos y proponemos repisas
+    document.getElementById('previewBtn').addEventListener('click', ()=>{
+      const frente = Number(document.getElementById('frente').value);
+      const fondo = Number(document.getElementById('fondo').value);
+      const altura = Number(document.getElementById('altura').value);
+      const espesor = Number(document.getElementById('espesor').value) || 18;
+      if(!frente||!fondo||!altura) return alert('Ingresa medidas válidas');
+      statusEl.textContent = 'Generando previsualización...';
+
+      // Lógica muy básica: proponemos módulos de 600 mm de ancho
+      const moduleWidth = 600;
+      const modules = Math.max(1, Math.round(frente/moduleWidth));
+      const moduleActual = Math.round(frente/modules);
+      const shelvesPerModule = Math.max(1, Math.floor((altura - 400)/350));
+
+      // Creamos una lista de piezas aproximada
+      const pieces = [];
+      for(let m=0;m<modules;m++){
+        // costado izquierdo y derecho
+        pieces.push({name:`Costado módulo ${m+1}`, width:fondo, height:altura, thickness:espesor, qty:2});
+        // repisas
+        pieces.push({name:`Repisas módulo ${m+1}`, width:moduleActual - 2*espesor, height:300, thickness:espesor, qty:shelvesPerModule});
+        // trasera
+        pieces.push({name:`Trasera módulo ${m+1}`, width:moduleActual, height:altura, thickness:6, qty:1});
+        // puertas (opcional)
+        pieces.push({name:`Puerta módulo ${m+1}`, width:Math.round((moduleActual-20)/1), height:Math.round(altura-100), thickness:18, qty:1});
+      }
+
+      // Mostrar
+      piecesPreview.innerHTML = '<table><thead><tr><th>Nombre</th><th>W (mm)</th><th>H (mm)</th><th>Esp (mm)</th><th>Cantidad</th></tr></thead><tbody>'+
+        pieces.map(p=>`<tr><td>${p.name}</td><td>${p.width}</td><td>${p.height}</td><td>${p.thickness}</td><td>${p.qty}</td></tr>`).join('') + '</tbody></table>';
+
+      // Actualizamos payload JSON
+      const payload = buildPayload(pieces);
+      payloadEl.textContent = JSON.stringify(payload, null, 2);
+      statusEl.textContent = 'Previsualización lista';
+    });
+
+    // Construir payload que se enviará a la IA (ejemplo)
+    function buildPayload(pieces){
+      const projectName = document.getElementById('projectName').value || 'Proyecto';
+      const material = document.getElementById('material').value || 'Melamina';
+      const selImgs = [];
+      // Tomamos imágenes marcadas (checkbox dentro de cada thumb)
+      const thumbs = Array.from(extractedList.children);
+      for(let i=0;i<thumbs.length;i++){
+        const chk = thumbs[i].querySelector('input[type="checkbox"]');
+        if(chk && chk.checked){
+          const img = thumbs[i].querySelector('img');
+          if(img) selImgs.push({page:extractedImages[i].page, dataUrl:extractedImages[i].dataUrl});
+        }
+      }
+      return {
+        project: projectName,
+        measures:{frente:Number(document.getElementById('frente').value), fondo:Number(document.getElementById('fondo').value), altura:Number(document.getElementById('altura').value), espesor:Number(document.getElementById('espesor').value)},
+        material,
+        images: selImgs,
+        pieces
+      };
+    }
+
+    // Generar PDF final con jsPDF (portada + tabla de piezas + imágenes)
+    document.getElementById('generateBtn').addEventListener('click', async ()=>{
+      // Obtenemos payload del previsualizador (si no existe, avisar)
+      const payloadText = payloadEl.textContent.trim();
+      if(!payloadText) return alert('Primero genera la previsualización de piezas');
+      const payload = JSON.parse(payloadText);
+      statusEl.textContent = 'Generando PDF...';
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({unit:'mm',format:'a4'});
+      // Portada
+      doc.setFontSize(18); doc.text(payload.project,20,30);
+      doc.setFontSize(11); doc.text(`Medidas (mm): Frente ${payload.measures.frente} x Fondo ${payload.measures.fondo} x Altura ${payload.measures.altura}`,20,40);
+      doc.text(`Material: ${payload.material}`,20,48);
+
+      // Insertar primeras imágenes si hay
+      let y = 60;
+      for(let i=0;i<Math.min(2,payload.images.length);i++){
+        const img = payload.images[i];
+        // Convertimos dataURL a image y la añadimos al PDF (es simple, puede necesitar ajuste de tamaño)
+        try{
+          doc.addImage(img.dataUrl,'JPEG',20,y,80,60);
+          y += 65;
+        }catch(e){console.warn('Error añadiendo imagen',e)}
+      }
+
+      // Piezas: agregamos en páginas subsecuentes
+      doc.addPage(); doc.setFontSize(14); doc.text('Lista de piezas',20,20); doc.setFontSize(10);
+      const startY = 28; let rowY = startY;
+      const cols = ['Nombre','W','H','Esp','Qty'];
+      // Cabecera
+      doc.text(cols.join('  '),20,rowY); rowY+=6;
+      // Filas
+      const pieces = payload.pieces || [];
+      for(let i=0;i<pieces.length;i++){
+        const p = pieces[i];
+        const line = `${p.name}  ${p.width}  ${p.height}  ${p.thickness}  ${p.qty}`;
+        doc.text(line,20,rowY); rowY+=6;
+        if(rowY>270){ doc.addPage(); rowY=20; }
+      }
+
+      // Guardar
+      const safeName = (payload.project||'manual').replace(/[^a-z0-9\-_ ]/gi,'').replace(/\s+/g,'_');
+      doc.save(safeName + '_manual.pdf');
+      statusEl.textContent = 'PDF generado';
+    });
+
+    // Descargar lista de cortes como CSV
+    document.getElementById('downloadCuts').addEventListener('click', ()=>{
+      const payloadText = payloadEl.textContent.trim();
+      if(!payloadText) return alert('Primero genera la previsualización de piezas');
+      const payload = JSON.parse(payloadText);
+      const pieces = payload.pieces || [];
+      const rows = [['Nombre','W','H','Esp','Qty']].concat(pieces.map(p=>[p.name,p.width,p.height,p.thickness,p.qty]));
+      const csv = rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv],{type:'text/csv'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (payload.project||'cortes') + '_cortes.csv'; a.click();
+    });
+
+    // --- Reemplazo del botón IA: solicita a backend + genera PDF profesional con jsPDF ---
+    document.getElementById('aiBtn').addEventListener('click', async () => {
+      const payloadText = payloadEl.textContent.trim();
+      if (!payloadText) return alert('Primero genera la previsualización de piezas');
+
+      const payload = JSON.parse(payloadText);
+      statusEl.textContent = 'Enviando a Gemini Flash-Lite...';
+
+      try {
+        const resp = await fetch('http://localhost:3000/api/gemini-flash-lite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await resp.json();
+        statusEl.textContent = 'Respuesta IA recibida';
+
+        if (!data.result) {
+          alert('La IA no devolvió contenido');
+          return;
+        }
+
+        // Intentamos parsear JSON (el backend solicita JSON al modelo)
+        let aiJson = null;
+        try {
+          aiJson = JSON.parse(data.result);
+        } catch (e) {
+          // Si no es JSON válido, mostramos y abortamos
+          console.error('IA no devolvió JSON válido:', data.result);
+          alert('La IA no devolvió JSON válido. Mostraré el texto bruto en consola.');
+          console.log(data.result);
+          return;
+        }
+
+        // Generar PDF con la respuesta estructurada
+        await generatePdfFromAI(aiJson, payload.images || []);
+        statusEl.textContent = 'PDF profesional generado';
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = 'Error al llamar Gemini';
+        alert('Error al comunicarse con el backend');
+      }
+    });
+
+
+    // --- Función que crea un PDF profesional usando jsPDF ---
+    // recibe aiJson con campos esperados (title, summary, materials[], cuts[], steps[], notes)
+    // y images: array de dataURLs extraídas del PDF
+    async function generatePdfFromAI(aiJson, images = []) {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+
+      const marginLeft = 18;
+      const pageWidth = 210;
+      const usableWidth = pageWidth - marginLeft * 2;
+      let y = 20;
+
+      // Portada
+      doc.setFontSize(22);
+      doc.text(aiJson.title || (aiJson.project || 'Manual de Carpintería'), marginLeft, y);
+      y += 10;
+      doc.setFontSize(11);
+      doc.text(aiJson.summary || 'Manual generado por asistente', marginLeft, y);
+      y += 8;
+      doc.setFontSize(10);
+      doc.text(`Proyecto: ${aiJson.project || ''}`, marginLeft, y);
+      y += 6;
+      doc.text(`Medidas: ${aiJson.measures ? `Frente ${aiJson.measures.frente} x Fondo ${aiJson.measures.fondo} x Altura ${aiJson.measures.altura}` : ''}`, marginLeft, y);
+      y += 10;
+
+      // Añadir primeras imágenes (si existen)
+      for (let i = 0; i < Math.min(2, images.length); i++) {
+        try {
+          // ajustar tamaño manteniendo proporción: max width 80 mm
+          doc.addImage(images[i], 'JPEG', marginLeft, y, 80, 60);
+          if (i === 0) {
+            doc.text('Vista / Render', marginLeft, y + 62);
+          }
+          y += 65;
+        } catch (e) {
+          console.warn('Error al añadir imagen al PDF', e);
+        }
+      }
+
+      // Nueva página para contenido
+      doc.addPage();
+      y = 20;
+      doc.setFontSize(14);
+      doc.text('Lista de Materiales', marginLeft, y);
+      y += 8;
+
+      // Materiales (tabla simple)
+      doc.setFontSize(10);
+      const materials = aiJson.materials || [];
+      if (materials.length === 0) {
+        doc.text('No se reportaron materiales.', marginLeft, y);
+        y += 8;
+      } else {
+        // cabecera
+        doc.setFont(undefined, 'bold');
+        doc.text('Material', marginLeft, y);
+        doc.text('Cantidad', marginLeft + 110, y);
+        doc.setFont(undefined, 'normal');
+        y += 6;
+        for (const m of materials) {
+          if (y > 270) { doc.addPage(); y = 20; }
+          doc.text(String(m.item || m.name || ''), marginLeft, y);
+          doc.text(String(m.qty || ''), marginLeft + 110, y);
+          y += 6;
+        }
+      }
+
+      // Corte: tabla de cortes optimizada
+      y += 8;
+      if (y > 240) { doc.addPage(); y = 20; }
+      doc.setFontSize(14);
+      doc.text('Lista de Cortes / Despiece', marginLeft, y); y += 8;
+      doc.setFontSize(10);
+      const cuts = aiJson.cuts || aiJson.pieces || [];
+      if (cuts.length === 0) {
+        doc.text('No se generaron cortes.', marginLeft, y); y += 6;
+      } else {
+        // cabecera
+        doc.setFont(undefined, 'bold');
+        doc.text('Nombre', marginLeft, y);
+        doc.text('W (mm)', marginLeft + 70, y);
+        doc.text('H (mm)', marginLeft + 100, y);
+        doc.text('Esp (mm)', marginLeft + 135, y);
+        doc.text('Qty', marginLeft + 165, y);
+        doc.setFont(undefined, 'normal');
+        y += 6;
+        for (const c of cuts) {
+          if (y > 270) { doc.addPage(); y = 20; }
+          doc.text(String(c.name || c.name || ''), marginLeft, y);
+          doc.text(String(c.width || c.w || c.W || ''), marginLeft + 70, y);
+          doc.text(String(c.height || c.h || c.H || ''), marginLeft + 100, y);
+          doc.text(String(c.thickness || c.esp || ''), marginLeft + 135, y);
+          doc.text(String(c.qty || c.Qty || c.quantity || ''), marginLeft + 165, y);
+          y += 6;
+        }
+      }
+
+      // Pasos de armado
+      y += 8;
+      if (y > 240) { doc.addPage(); y = 20; }
+      doc.setFontSize(14);
+      doc.text('Instrucciones de Armado', marginLeft, y); y += 8;
+      doc.setFontSize(10);
+      const steps = aiJson.steps || aiJson.assembly || [];
+      if (Array.isArray(steps) && steps.length) {
+        let i = 1;
+        for (const s of steps) {
+          if (y > 270) { doc.addPage(); y = 20; }
+          doc.text(`${i}. ${s}`, marginLeft, y);
+          y += 6;
+          i++;
+        }
+      } else if (typeof aiJson.steps === 'string') {
+        // texto grande
+        const split = doc.splitTextToSize(aiJson.steps, usableWidth);
+        for (const line of split) {
+          if (y > 270) { doc.addPage(); y = 20; }
+          doc.text(line, marginLeft, y);
+          y += 6;
+        }
+      } else {
+        doc.text('No hay pasos de armado disponibles.', marginLeft, y);
+        y += 6;
+      }
+
+      // Notas finales
+      y += 8;
+      if (y > 240) { doc.addPage(); y = 20; }
+      doc.setFontSize(12);
+      doc.text('Observaciones / Notas', marginLeft, y); y += 8;
+      doc.setFontSize(10);
+      const notes = aiJson.notes || aiJson.observations || '';
+      const noteLines = doc.splitTextToSize(notes, usableWidth);
+      for (const line of noteLines) {
+        if (y > 270) { doc.addPage(); y = 20; }
+        doc.text(line, marginLeft, y); y += 6;
+      }
+
+      // Pie de página con proyecto y fecha
+      doc.setFontSize(9);
+      const now = new Date();
+      doc.text(`Generado: ${now.toLocaleString()}`, marginLeft, 287);
+
+      // Guardar/download
+      const fileName = (aiJson.project || aiJson.title || 'manual') .replace(/[^a-z0-9\-_ ]/gi,'').replace(/\s+/g,'_');
+      doc.save(fileName + '_manual_profesional.pdf');
+    }
+
+    // Inicialización: canvas tamaño por defecto (ligeramente más pequeño)
+    canvas.width = 580; canvas.height = 760;
+  </script>
+</body>
+</html>
